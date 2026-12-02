@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR-квест: Математика</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--accent:#38bdf8;--good:#22c55e;--bad:#ef4444;--text:#e2e8f0;--muted:#94a3b8;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(circle at top,#1e3a5f,var(--bg) 60%);color:var(--text);
+    display:flex;align-items:center;justify-content:center;padding:16px;}
+  .app{width:100%;max-width:640px;}
+  .topbar{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-bottom:12px;}
+  .card{background:var(--card);border-radius:20px;padding:24px;box-shadow:0 20px 40px rgba(0,0,0,.4);
+    border:1px solid #334155;animation:pop .3s ease;}
+  @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98);}to{opacity:1;transform:none;}}
+  .num{color:var(--accent);font-weight:700;font-size:14px;letter-spacing:1px;text-transform:uppercase;}
+  .task{font-size:18px;line-height:1.55;margin:14px 0 18px;white-space:pre-line;}
+  .answers{display:flex;flex-direction:column;gap:10px;}
+  .answer{padding:14px 18px;border-radius:14px;border:1px solid #475569;background:#0b1220;
+    color:var(--text);font-size:16px;cursor:pointer;transition:.2s;text-align:left;}
+  .answer:hover{background:#334155;}
+  .answer.correct{background:rgba(34,197,94,.2);border-color:var(--good);}
+  .answer.wrong{background:rgba(239,68,68,.2);border-color:var(--bad);}
+  .answer:disabled{cursor:default;opacity:.7;}
+  .result{margin-top:16px;font-size:15px;line-height:1.5;display:none;}
+  .result.show{display:block;}
+  .result.ok{color:var(--good);}
+  .result.no{color:var(--bad);}
+  .qrbox{display:none;margin-top:20px;text-align:center;padding:18px;border-radius:16px;
+    background:#0b1220;border:1px dashed #475569;}
+  .qrbox.show{display:block;}
+  .qrbox img{width:220px;height:220px;background:#fff;padding:8px;border-radius:12px;}
+  .qrbox p{font-size:14px;color:var(--muted);margin:10px 0 0;}
+  .hint{font-size:13px;color:var(--muted);margin-top:14px;text-align:center;}
+  .done{text-align:center;padding:20px;}
+  .emoji{font-size:56px;}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
+  .btn{padding:14px 18px;border-radius:14px;border:none;font-size:15px;font-weight:600;cursor:pointer;flex:1;min-width:140px;}
+  .btn.primary{background:var(--accent);color:#082f49;}
+  .btn.ghost{background:transparent;color:var(--text);border:1px solid #475569;}
+  .btn.ghost:hover{background:#334155;}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <span id="counter">Задача</span>
+    <span id="total"></span>
+  </div>
+  <div class="card" id="card"></div>
+</div>
+
+<script>
+/* ====== НАСТРОЙКА ======
+   baseUrl — адрес, где лежит этот файл (без ?n=...).
+   Пример: "https://ваш-сайт.github.io/quest/"
+   ОБЯЗАТЕЛЬНО замени на свой! */
+const baseUrl = "https://example.com/quest/";
+
+const tasks = [
+  {q:"В комнате 6 человек. Каждый пожал руку каждому ровно один раз. Сколько всего рукопожатий?",
+   a:["15","30","12","36"], c:"15"},
+  {q:"Крестьянину надо перевезти волка, козу и капусту. В лодке — он и один «пассажир». Нельзя оставлять волка с козой, козу с капустой. Сколько рейсов туда-обратно минимум сделает лодка?",
+   a:["3","5","7","9"], c:"5"},
+  {q:"Сейчас отцу 40 лет, сыну 10. Через сколько лет отец будет вдвое старше сына?",
+   a:["10","15","20","25"], c:"20"},
+  {q:"Цену товара повысили на 20%, потом снизили на 20%. Как изменилась цена?",
+   a:["Не изменилась","Уменьшилась на 4%","Увеличилась на 4%","Уменьшилась на 20%"], c:"Уменьшилась на 4%"},
+  {q:"Сколькими способами можно расставить 8 ладей на доске 8×8, чтобы они не били друг друга?",
+   a:["40320","64","512","8"], c:"40320"},
+  {q:"Найдите натуральные решения 3x + 5y = 47. Сколько их?",
+   a:["1","2","3","4"], c:"3"},
+  {q:"У треугольника отрезали один угол прямой линией. Сколько углов осталось у новой фигуры?",
+   a:["3","4","5","Зависит от разреза"], c:"4"}
+];
+
+/* ====== ЛОГИКА ====== */
+const params = new URLSearchParams(location.search);
+let idx = parseInt(params.get("n") || "1", 10) - 1;
+if (isNaN(idx) || idx < 0) idx = 0;
+
+const card = document.getElementById("card");
+const counter = document.getElementById("counter");
+const totalEl = document.getElementById("total");
+
+function renderTask(){
+  if (idx >= tasks.length){ finish(); return; }
+  const t = tasks[idx];
+  counter.textContent = "Задача " + (idx + 1);
+  totalEl.textContent = "из " + tasks.length;
+
+  card.innerHTML = `
+    <div class="num">Уровень ${idx + 1}</div>
+    <div class="task">${t.q}</div>
+    <div class="answers" id="answers"></div>
+    <div class="result" id="result"></div>
+    <div class="qrbox" id="qrbox"></div>
+    <div class="btn-row" id="btnRow" style="display:none;"></div>
+    <div class="hint" id="hint">Выбери один вариант ответа</div>
+  `;
+
+  const box = document.getElementById("answers");
+  t.a.forEach(ans => {
+    const b = document.createElement("button");
+    b.className = "answer";
+    b.textContent = ans;
+    b.onclick = () => check(b, ans, t);
+    box.appendChild(b);
+  });
+}
+
+function check(btn, ans, t){
+  const buttons = document.querySelectorAll(".answer");
+  buttons.forEach(b => b.disabled = true);
+
+  const res = document.getElementById("result");
+  const qrbox = document.getElementById("qrbox");
+  const btnRow = document.getElementById("btnRow");
+  const hint = document.getElementById("hint");
+
+  if (ans === t.c){
+    btn.classList.add("correct");
+    res.className = "result show ok";
+    res.textContent = "✅ Верно! Молодец. Вот QR-код для следующего задания:";
+    hint.style.display = "none";
+
+    const next = idx + 2;
+    const link = baseUrl + "?n=" + next;
+
+    qrbox.className = "qrbox show";
+    qrbox.innerHTML = `
+      <img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(link)}" alt="QR следующей задачи">
+      <p>Наведи камеру телефона на QR — откроется следующая задача.<br><a href="${link}" style="color:#38bdf8;">Открыть вручную</a></p>
+    `;
+
+    // Если это была последняя задача — добавим кнопку «Завершить»
+    if (idx === tasks.length - 1){
+      btnRow.style.display = "flex";
+      btnRow.innerHTML = `<button class="btn primary" id="finishBtn">Завершить 🏆</button>`;
+      document.getElementById("finishBtn").onclick = finish;
+    }
+  } else {
+    btn.classList.add("wrong");
+    buttons.forEach(b => { if (b.textContent === t.c) b.classList.add("correct"); });
+    res.className = "result show no";
+    res.textContent = "❌ Неверно. Правильный ответ подсвечен.";
+    hint.style.display = "none";
+
+    // Кнопка «Начать заново с этой задачи»
+    btnRow.style.display = "flex";
+    btnRow.innerHTML = `
+      <button class="btn primary" id="retryBtn">Начать заново с этой задачи ↻</button>
+    `;
+    document.getElementById("retryBtn").onclick = () => restartTask();
+  }
+}
+
+// Перезапуск ТЕКУЩЕЙ задачи (той, где ошибся)
+function restartTask(){
+  // сбрасываем состояние текущей задачи
+  renderTask();
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+function finish(){
+  counter.textContent = "Финиш";
+  totalEl.textContent = "";
+  card.innerHTML = `
+    <div class="done">
+      <div class="emoji">🏆</div>
+      <h2>Квест пройден!</h2>
+      <p style="color:var(--muted)">Ты решил все ${tasks.length} задач. Сдай листок с ответами учителю.</p>
+      <div class="btn-row" style="justify-content:center;">
+        <button class="btn primary" onclick="location.href=baseUrl+'?n=1'">Пройти заново</button>
+      </div>
+    </div>`;
+}
+
+renderTask();
+</script>
+</body>
+</html>
